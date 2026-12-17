@@ -1,0 +1,72 @@
+# Sensor on a REAL capture with the real engine (Suricata 8.0.8, Alpine 3.24 package).
+# Capture: lab-run1.pcap, the same capture as lab-capture-analysis.txt. Run 20261216-203614-b18c55 of
+#          lab/wine/run.py (docs/wine-lab.md): the Windows client 26.3 under Wine 11, the vanilla server and the
+#          pack host on the same host. The upstream PoC pack was delivered and both actionbar phases were sent;
+#          no Calculator process appeared (docs/wine-lab.md, "Result of the native stage in the Wine lab").
+# Commands, as 'make ids-local REPLAY=lab-run1.pcap' runs them outside the container:
+#   suricata -T -c build/suricata-local.yaml -l build/suricata-local -k none
+#   suricata -r lab-run1.pcap -c build/suricata-local.yaml -l build/suricata-local -k none
+#   python3 tools/correlate_alerts.py build/suricata-local/eve.json
+#   python3 tools/inspect_pack.py build/suricata-local/filestore/8a/8ac18bc8...da01
+# build/suricata-local.yaml is suricata/suricata.yaml with the paths of the rules, classification.config and
+# reference.config of the host. Alert payloads are left out here: the RCON alerts carry the console password.
+# In this lab the operator, the server, the pack host and the client share the address 127.0.0.1, so the
+# correlation cannot separate the operator from the client and the RCON stage joins the incident of the client.
+# Generated: 2026-12-16
+
+== configuration and rule test (suricata -T) ==
+Info: detect: 1 rule files processed. 7 rules successfully loaded, 0 rules failed, 0 rules skipped
+Info: detect: 7 signatures processed. 0 are IP-only rules, 4 are inspecting packet payload, 3 inspect application layer, 0 are decoder event only
+
+== replay ==
+Notice: pcap: read 1 file, 16122 packets, 1559433 bytes
+
+events in eve.json: 322 (alert 317, fileinfo 1, flow 3, http 1)
+== alerts by rule (317 alerts) ==
+sid 1000201     2 x  NCS-MC stage 0: RCON login to a Minecraft server console, password in clear
+sid 1000202   288 x  NCS-MC stage 0: console command sends actionbar text that names a resource pack font
+sid 1000203     1 x  NCS-MC stage 2: Minecraft server pushes a resource pack URL in a clear-text stream
+sid 1000204     1 x  NCS-MC stage 3: Minecraft client fetches a ZIP that could be a resource pack over HTTP
+sid 1000205     1 x  NCS-MC stage 3: Minecraft resource pack delivered over HTTP
+sid 1000206     1 x  NCS-MC stage 3: resource pack with TrueType font files delivered over HTTP, minecraft2shell file layout
+sid 1000207    23 x  NCS-MC stage 4: Minecraft text packets render resource pack fonts (actionbar trigger)
+== conversations of the alerts ==
+127.0.0.1:41888 -> 127.0.0.1:25575  sid 1000201  x2
+127.0.0.1:41888 -> 127.0.0.1:25575  sid 1000202  x288
+127.0.0.1:25565 -> 127.0.0.1:49830  sid 1000203  x1
+127.0.0.1:40896 -> 127.0.0.1:8766  sid 1000204  x1
+127.0.0.1:8766 -> 127.0.0.1:40896  sid 1000205  x1
+127.0.0.1:8766 -> 127.0.0.1:40896  sid 1000206  x1
+127.0.0.1:25565 -> 127.0.0.1:49830  sid 1000207  x23
+first alert 2026-12-16T20:37:27.944536+0000, last alert 2026-12-16T20:42:41.037747+0000
+== HTTP ==
+GET http://127.0.0.1:8766/resource-pack.zip  User-Agent Minecraft Java/26.3  ->  200, 319477 bytes
+== file ==
+/resource-pack.zip  size 319477  state CLOSED  stored True
+magic Zip archive data, at least v2.0 to extract, compression method=deflate
+sha256 8ac18bc8b888cd1861f5c31f66b36df89f3040ebd45c81424f91c9c41b09da01
+== file store ==
+<log dir>/filestore/8a/8ac18bc8b888cd1861f5c31f66b36df89f3040ebd45c81424f91c9c41b09da01  319477 bytes
+== correlation ==
+INCIDENT client 127.0.0.1: stages rcon_control -> pack_push -> pack_fetch -> pack_transfer -> actionbar_font
+         316 of 317 alerts within 300 s, 2026-12-16T20:37:27+00:00 .. 2026-12-16T20:42:25+00:00
+            2 x NCS-MC stage 0: RCON login to a Minecraft server console, password in clear
+          288 x NCS-MC stage 0: console command sends actionbar text that names a resource pack font
+            1 x NCS-MC stage 2: Minecraft server pushes a resource pack URL in a clear-text stream
+            1 x NCS-MC stage 3: Minecraft client fetches a ZIP that could be a resource pack over HTTP
+            1 x NCS-MC stage 3: Minecraft resource pack delivered over HTTP
+            1 x NCS-MC stage 3: resource pack with TrueType font files delivered over HTTP, minecraft2shell file layout
+           22 x NCS-MC stage 4: Minecraft text packets render resource pack fonts (actionbar trigger)
+# exit code of tools/correlate_alerts.py: 1 (1 = incident)
+== stored pack, tools/inspect_pack.py ==
+sha1      f2e2859318152e32fc331d2291c2ec40ffb3c372
+sha256    8ac18bc8b888cd1861f5c31f66b36df89f3040ebd45c81424f91c9c41b09da01
+entries   289 (font definitions 144, font files 144)
+fonts     144 distinct contents, 1 distinct sizes, 144 with a font program, 144 with IDEF
+VERDICT   SUSPECT: IDEF redefines a defined point/zone instruction in 144 of 144 fonts with a font program (0x36 SHZ[rp2])
+# exit code of tools/inspect_pack.py: 1 (1 = SUSPECT)
+
+Note: three replays of this capture gave 288 to 293 alerts of rule 1000202 and 20 to 23 of rule 1000207.
+      Both rules inspect a stream without an application layer parser, in stretches of about 2.5 KB (docs/detection.md),
+      so the number of alerts depends on where the stretches fall, and that differs slightly between replays.
+      The counts of the analyzer (577 RCON commands, 288 actionbar packets) are the reference.

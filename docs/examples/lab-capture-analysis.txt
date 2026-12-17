@@ -1,0 +1,29 @@
+# Output of: python3 tools/analyze_pcap.py lab-run1.pcap
+# Capture: REAL, tcpdump on the loopback interface of the lab host. Run 20261216-203614-b18c55 of lab/wine/run.py
+#          (docs/wine-lab.md): the Windows client 26.3 under Wine 11, the vanilla server 26.3 and the pack host
+#          on one host, everything on 127.0.0.1. Pack: the upstream PoC, SHA-1 f2e28593...
+# Generated: 2026-12-16 with Python 3.14.10
+
+capture    16122 packets, 3 TCP conversations, 313.404 s, link type [1]
+rcon       127.0.0.1:41888 -> 127.0.0.1:25575: 1 authentication (password in clear), 577 commands, 288 actionbars
+minecraft  127.0.0.1:49830 -> 127.0.0.1:25565
+           protocol 777 (26.3), intent login, player LabClient
+           offline mode: no Encryption Request, the stream stays readable
+           compression threshold 256
+           +0.277 s  Add Resource Pack (configuration): url http://127.0.0.1:8766/resource-pack.zip, sha1 f2e2859318152e32fc331d2291c2ec40ffb3c372, forced true
+           +0.304 s  client answers: accepted
+           +0.334 s  client answers: downloaded
+           +1.387 s  client answers: loaded
+           +17.57 s to +297.532 s: 288 Set Action Bar Text packets, 144 fonts (ctf:deferred-000 .. ctf:deferred-143)
+           glyphs 'F' x144, 'A' x144
+http       127.0.0.1:40896 -> 127.0.0.1:8766: GET /resource-pack.zip (Host 127.0.0.1:8766, User-Agent Minecraft Java/26.3)
+           200 application/zip, 319477 bytes
+           sha1 f2e2859318152e32fc331d2291c2ec40ffb3c372
+           zip: Minecraft resource pack (pack.mcmeta inside the ZIP)
+           zip: resource pack with 144 font files and 144 definitions
+           zip: file names of the minecraft2shell pack (assets/ctf/font/deferred-NNN)
+correlation
+           +0.277 s server announces pack (f2e2859318152e32fc331d2291c2ec40ffb3c372)  ->  +0.311 s client downloads 319477 bytes: SHA-1 MATCH, 0.034 s later
+visibility
+           Offline mode: the Minecraft stream is not encrypted; packets below the compression threshold are readable as they are, larger ones are zlib frames.
+# exit code: 0

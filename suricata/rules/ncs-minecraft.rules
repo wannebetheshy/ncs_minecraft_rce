@@ -11,9 +11,9 @@
 # --- stage 0: the operator drives the server console ----------------------------------------
 # RCON is plain TCP with a clear-text password. Header: length, request id, type (little-endian).
 
-alert tcp any any -> any [25575] (msg:"NCS-MC stage 0: RCON login to a Minecraft server console, password in clear"; flow:established,to_server; content:"|03 00 00 00|"; offset:8; depth:4; content:"|00 00|"; endswith; classtype:policy-violation; sid:1000201; rev:1; metadata:chain_stage rcon_control, client_role src;)
+alert tcp any any -> any any (msg:"NCS-MC stage 0: RCON login to a Minecraft server console, password in clear"; flow:established,to_server; content:"|03 00 00 00|"; offset:8; depth:4; content:"|00 00|"; endswith; classtype:policy-violation; sid:1000201; rev:2; metadata:chain_stage rcon_control, client_role src;)
 
-alert tcp any any -> any [25575] (msg:"NCS-MC stage 0: console command sends actionbar text that names a resource pack font"; flow:established,to_server; content:"|02 00 00 00|title "; offset:8; depth:10; content:"actionbar {"; distance:0; content:"|22|font|22|:"; distance:0; content:!"minecraft:"; distance:0; within:10; classtype:trojan-activity; sid:1000202; rev:1; metadata:chain_stage rcon_control, client_role src;)
+alert tcp any any -> any any (msg:"NCS-MC stage 0: console command sends actionbar text that names a resource pack font"; flow:established,to_server; content:"|02 00 00 00|title "; offset:8; depth:10; content:"actionbar {"; distance:0; content:"|22|font|22|:"; distance:0; content:!"minecraft:"; distance:0; within:10; classtype:trojan-activity; sid:1000202; rev:2; metadata:chain_stage rcon_control, client_role src;)
 
 # --- stage 2: the server announces the resource pack (readable only in a clear-text stream) ---
 # Add Resource Pack: UUID (16 bytes), URL, SHA-1 hash, forced flag, prompt flag. The packet id is

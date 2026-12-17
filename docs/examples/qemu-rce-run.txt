@@ -1,0 +1,57 @@
+Capture of the successful run in the Windows 10 guest under QEMU with KVM, 2026-12-17 03:47 to 03:52 UTC
+========================================================================================================
+Run 20261217-034740-cad23a: the stock client 26.3 with the stock lwjgl-freetype inside the guest, the
+unmodified PoC pack (SHA-1 F2E2859318152E32FC331D2291C2EC40FFB3C372), the console on port 26575 and the
+pack host on 9766 on the host; the guest reaches the host as 127.0.0.1 through the user-mode network
+of QEMU. Timings of the trigger as upstream: quiet 15 s, F 0.65 s, A 1.2 s.
+
+1. The watcher in the guest (lab/qemu), last lines of play-status.txt (the clock of the guest is set
+   to the year 2021, which the evaluation build requires)
+----------------------------------------------------------------------
+2021-11-01T12:34:46.6068528+00:00 CALCULATOR calc pid=6188 parent=1768
+2021-11-01T12:34:46.8702842+00:00 game exited with code 0 after 233 s
+
+2. python3 tools/analyze_pcap.py run.pcap
+----------------------------------------------------------------------
+capture    10554 packets, 3 TCP conversations, 214.443 s, link type [1]
+rcon       127.0.0.1:54038 -> 127.0.0.1:26575: 1 authentication (password in clear), 403 commands, 205 actionbars
+minecraft  127.0.0.1:33292 -> 127.0.0.1:26565
+           protocol 777 (26.3), intent login, player LabClient
+           offline mode: no Encryption Request, the stream stays readable
+           compression threshold 256
+           +0.355 s  Add Resource Pack (configuration): url http://10.0.2.2:9766/resource-pack.zip, sha1 f2e2859318152e32fc331d2291c2ec40ffb3c372, forced true
+           +0.39 s  client answers: accepted
+           +0.435 s  client answers: downloaded
+           +2.445 s  client answers: loaded
+           +41.477 s to +213.242 s: 198 Set Action Bar Text packets, 144 fonts (ctf:deferred-000 .. ctf:deferred-143)
+           glyphs 'F' x144, 'A' x54
+http       127.0.0.1:40488 -> 127.0.0.1:9766: GET /resource-pack.zip (Host 10.0.2.2:9766, User-Agent Minecraft Java/26.3)
+           200 application/zip, 319477 bytes
+           sha1 f2e2859318152e32fc331d2291c2ec40ffb3c372
+           zip: Minecraft resource pack (pack.mcmeta inside the ZIP)
+           zip: resource pack with 144 font files and 144 definitions
+           zip: file names of the minecraft2shell pack (assets/ctf/font/deferred-NNN)
+correlation
+           +0.355 s server announces pack (f2e2859318152e32fc331d2291c2ec40ffb3c372)  ->  +0.396 s client downloads 319477 bytes: SHA-1 MATCH, 0.041 s later
+visibility
+           Offline mode: the Minecraft stream is not encrypted; packets below the compression threshold are readable as they are, larger ones are zlib frames.
+
+3. make ids-local REPLAY=run.pcap    (Suricata 8.0.8, rules 1000201 and 1000202 in rev 2)
+----------------------------------------------------------------------
+INCIDENT client 127.0.0.1: stages rcon_control -> pack_push -> pack_fetch -> pack_transfer -> actionbar_font
+         212 of 212 alerts within 300 s, 2026-12-17T03:48:34+00:00 .. 2026-12-17T03:52:08+00:00
+            2 x NCS-MC stage 0: RCON login to a Minecraft server console, password in clear
+          199 x NCS-MC stage 0: console command sends actionbar text that names a resource pack font
+            1 x NCS-MC stage 2: Minecraft server pushes a resource pack URL in a clear-text stream
+            1 x NCS-MC stage 3: Minecraft client fetches a ZIP that could be a resource pack over HTTP
+            1 x NCS-MC stage 3: Minecraft resource pack delivered over HTTP
+            1 x NCS-MC stage 3: resource pack with TrueType font files delivered over HTTP, minecraft2shell file layout
+            7 x NCS-MC stage 4: Minecraft text packets render resource pack fonts (actionbar trigger)
+
+The RCON alerts carry the console password and are left out here.
+
+What this shows: on the wire the successful run has the stages of a run without code execution,
+the push, the download of the pack and the burst of actionbar packets. The game started the
+Calculator after the 54th actionbar of phase A and exited; the only sign of that on the wire is
+that the burst stops. The first version of the two rules for the console required the standard
+port 25575 and raised no alert on this capture, where the console runs on 26575.
