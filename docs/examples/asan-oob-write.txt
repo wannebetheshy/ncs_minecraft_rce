@@ -1,0 +1,144 @@
+Out-of-bounds access of Ins_SHZ in FreeType 2.14.3, shown by the address sanitizer on Linux
+========================================================================
+
+oobprobe (lab/linux-asan/oobprobe.c) replays the FreeType calls of the Minecraft 26.3 client on
+the 144 fonts of the minecraft2shell pack, unmodified, against FreeType built with
+`clang -fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer -g -O0`.
+Produced by `python3 lab/linux-asan/asan.py --fonts DIR`; the run uses a redzone of 512 bytes.
+
+On this 64-bit build FT_Pos is 8 bytes and FT_Vector 16, so the 104-point buffer is 1664
+bytes; on the Windows client, where FT_Vector is 8 bytes, it is 0x340 bytes. The geometry in
+points is the same.
+
+1. The first error: while face 0 loads the glyph of the trigger character, a coordinate is read
+   past the end of the point buffer; the same instruction writes it back right after
+------------------------------------------------------------------------------
+LOAD face=0 stage=A codepoint=0041 glyph=6
+ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7dbe1c400880
+READ of size 8 at 0x7dbe1c400880 thread T0
+    #0 Move_Zp2_Point src/freetype-2.14.3/src/truetype/ttinterp.c:4979
+    #1 Ins_SHZ src/freetype-2.14.3/src/truetype/ttinterp.c:5147
+    #2 TT_RunIns src/freetype-2.14.3/src/truetype/ttinterp.c:6994
+    #3 TT_Run_Context src/freetype-2.14.3/src/truetype/ttinterp.c:7535
+    #4 TT_Hint_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:834
+    #5 TT_Process_Composite_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:1248
+    #6 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1909
+    #7 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1854
+    #8 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1854
+    #9 TT_Load_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:2556
+    #10 tt_glyph_load src/freetype-2.14.3/src/truetype/ttdriver.c:502
+    #11 FT_Load_Glyph src/freetype-2.14.3/src/base/ftobjs.c:1073
+    #12 load lab/linux-asan/oobprobe.c:61
+    #13 main lab/linux-asan/oobprobe.c:135
+
+0x7dbe1c400880 is located 0 bytes after 1664-byte region [0x7dbe1c400200,0x7dbe1c400880)
+allocated by thread T0 here:
+    #0 malloc
+    #1 ft_alloc src/freetype-2.14.3/builds/unix/ftsystem.c:113
+    #2 ft_mem_qrealloc src/freetype-2.14.3/src/base/ftutil.c:145
+    #3 ft_mem_realloc src/freetype-2.14.3/src/base/ftutil.c:101
+    #4 FT_GlyphLoader_CheckPoints src/freetype-2.14.3/src/base/ftgloadr.c:242
+    #5 TT_Load_Simple_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:389
+    #6 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1633
+    #7 TT_Load_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:2556
+    #8 tt_glyph_load src/freetype-2.14.3/src/truetype/ttdriver.c:502
+    #9 FT_Load_Glyph src/freetype-2.14.3/src/base/ftobjs.c:1073
+    #10 load lab/linux-asan/oobprobe.c:61
+    #11 main lab/linux-asan/oobprobe.c:129
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow src/freetype-2.14.3/src/truetype/ttinterp.c:4979 in Move_Zp2_Point
+=>0x7dbe1c400880:[fa]fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+
+2. The same point with the sanitizer set to continue: the read, then the write of 8 bytes
+------------------------------------------------------------------------------
+ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7d46ee060880
+READ of size 8 at 0x7d46ee060880 thread T0
+    #0 Move_Zp2_Point src/freetype-2.14.3/src/truetype/ttinterp.c:4979
+    #1 Ins_SHZ src/freetype-2.14.3/src/truetype/ttinterp.c:5147
+    #2 TT_RunIns src/freetype-2.14.3/src/truetype/ttinterp.c:6994
+    #3 TT_Run_Context src/freetype-2.14.3/src/truetype/ttinterp.c:7535
+    #4 TT_Hint_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:834
+    #5 TT_Process_Composite_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:1248
+    #6 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1909
+    #7 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1854
+    #8 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1854
+    #9 TT_Load_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:2556
+    #10 tt_glyph_load src/freetype-2.14.3/src/truetype/ttdriver.c:502
+    #11 FT_Load_Glyph src/freetype-2.14.3/src/base/ftobjs.c:1073
+    #12 load lab/linux-asan/oobprobe.c:61
+    #13 main lab/linux-asan/oobprobe.c:135
+
+0x7d46ee060880 is located 0 bytes after 1664-byte region [0x7d46ee060200,0x7d46ee060880)
+allocated by thread T0 here:
+    #0 malloc
+    #1 ft_alloc src/freetype-2.14.3/builds/unix/ftsystem.c:113
+    #2 ft_mem_qrealloc src/freetype-2.14.3/src/base/ftutil.c:145
+    #3 ft_mem_realloc src/freetype-2.14.3/src/base/ftutil.c:101
+    #4 FT_GlyphLoader_CheckPoints src/freetype-2.14.3/src/base/ftgloadr.c:242
+    #5 TT_Load_Simple_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:389
+    #6 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1633
+    #7 TT_Load_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:2556
+    #8 tt_glyph_load src/freetype-2.14.3/src/truetype/ttdriver.c:502
+    #9 FT_Load_Glyph src/freetype-2.14.3/src/base/ftobjs.c:1073
+    #10 load lab/linux-asan/oobprobe.c:61
+    #11 main lab/linux-asan/oobprobe.c:129
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow src/freetype-2.14.3/src/truetype/ttinterp.c:4979 in Move_Zp2_Point
+=>0x7d46ee060880:[fa]fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+
+ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7d46ee060880
+WRITE of size 8 at 0x7d46ee060880 thread T0
+    #0 Move_Zp2_Point src/freetype-2.14.3/src/truetype/ttinterp.c:4979
+    #1 Ins_SHZ src/freetype-2.14.3/src/truetype/ttinterp.c:5147
+    #2 TT_RunIns src/freetype-2.14.3/src/truetype/ttinterp.c:6994
+    #3 TT_Run_Context src/freetype-2.14.3/src/truetype/ttinterp.c:7535
+    #4 TT_Hint_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:834
+    #5 TT_Process_Composite_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:1248
+    #6 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1909
+    #7 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1854
+    #8 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1854
+    #9 TT_Load_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:2556
+    #10 tt_glyph_load src/freetype-2.14.3/src/truetype/ttdriver.c:502
+    #11 FT_Load_Glyph src/freetype-2.14.3/src/base/ftobjs.c:1073
+    #12 load lab/linux-asan/oobprobe.c:61
+    #13 main lab/linux-asan/oobprobe.c:135
+
+0x7d46ee060880 is located 0 bytes after 1664-byte region [0x7d46ee060200,0x7d46ee060880)
+allocated by thread T0 here:
+    #0 malloc
+    #1 ft_alloc src/freetype-2.14.3/builds/unix/ftsystem.c:113
+    #2 ft_mem_qrealloc src/freetype-2.14.3/src/base/ftutil.c:145
+    #3 ft_mem_realloc src/freetype-2.14.3/src/base/ftutil.c:101
+    #4 FT_GlyphLoader_CheckPoints src/freetype-2.14.3/src/base/ftgloadr.c:242
+    #5 TT_Load_Simple_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:389
+    #6 load_truetype_glyph src/freetype-2.14.3/src/truetype/ttgload.c:1633
+    #7 TT_Load_Glyph src/freetype-2.14.3/src/truetype/ttgload.c:2556
+    #8 tt_glyph_load src/freetype-2.14.3/src/truetype/ttdriver.c:502
+    #9 FT_Load_Glyph src/freetype-2.14.3/src/base/ftobjs.c:1073
+    #10 load lab/linux-asan/oobprobe.c:61
+    #11 main lab/linux-asan/oobprobe.c:129
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow src/freetype-2.14.3/src/truetype/ttinterp.c:4979 in Move_Zp2_Point
+=>0x7d46ee060880:[fa]fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+
+3. What is moved, and how far
+------------------------------------------------------------------------------
+Ins_SHZ runs only in phase A, the glyph of the character that triggers the PoC: 576 times for 144 faces,
+never while the pack is applied and never in phase F. The zone it moves there has 5 points and 1 contour.
+The limit of its loop is 66, taken from the end of that contour, and the zone begins at point 65 of the 104-point
+buffer of the face. The loop therefore moves points 65 to 130: 27 of them lie beyond the buffer, and the last starts 416 bytes past its end.
+Each x coordinate is changed by dx = +128 (0x80, two pixels in 26.6 format); the next SHZ of the same glyph program
+changes it back. Every glyph load returns a glyph of 1x1 pixels without an error: nothing outside the
+sanitizer notices it.
+
+FreeType 2.14.3, first error of all faces: exit code 1, 1 report (1 read, 0 writes of 8 bytes), all in phase A, on 1 of 144 faces; 1 face with 1 point beyond blocks of 1664 bytes; the farthest starts 0 bytes past the end; 288 of 288 glyph loads without error
+FreeType 2.14.3, first face, read then write: exit code 0, 2 reports (1 read, 1 write of 8 bytes), all in phase A, on 1 of 1 faces; 1 face with 1 point beyond blocks of 1664 bytes; the farthest starts 0 bytes past the end; 3 of 3 glyph loads without error
+FreeType 2.14.3, every access of all faces: exit code 0, 31104 reports (15552 reads, 15552 writes of 8 bytes), all in phase A, on 144 of 144 faces; 144 faces with 27 points beyond blocks of 1664 bytes; the farthest starts 416 bytes past the end; 432 of 432 glyph loads without error
+FreeType 2.14.3, the same with the default redzone: exit code 0, 9368 reports (4684 reads, 4684 writes of 8 bytes), all in phase A, on 144 of 144 faces; 143 faces with 8 points beyond blocks of 1664 bytes; 1 face with 27 points beyond blocks of 1664 bytes; the farthest starts 416 bytes past the end; 432 of 432 glyph loads without error
+FreeType 2.15.0, every access of all faces: exit code 0, 0 reports (0 reads, 0 writes of 8 bytes); 432 of 432 glyph loads without error
+
+The run with the default redzone reports fewer accesses: with 128 bytes of poisoned memory behind a
+block of this size only the first 8 points beyond the buffer are seen. The other 19 lie beyond that, in memory the sanitizer holds
+for valid: what the allocator puts after the point buffer.
+
+The fixed release 2.15.0 answers the same 432 loads with a glyph and 0 reports.
