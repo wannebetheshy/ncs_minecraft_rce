@@ -9,7 +9,7 @@ server is involved and nothing is reachable from the Internet.
 |---|-----------|------------|----------------------|
 | 1 | Minecraft server (vanilla 26.3) | container `minecraft` | The malicious server: pushes the crafted resource pack and sends the actionbar text |
 | 2 | Resource pack host | container `resourcepack` (nginx) | Serves `resource-pack.zip` over plain HTTP so that the download can be observed |
-| 3 | IDS sensor | container `suricata` (host network) | Captures the lab interface, applies the local rule set, stores extracted files |
+| 3 | IDS sensor | container `suricata` (host network), image `ncs/suricata:8.0`: Suricata 8.0 from the Alpine 3.24 repository | Captures the lab interface, applies the local rule set, stores extracted files |
 | 4 | Trigger | `tools/trigger.py` on the Docker host | Plays the server operator: sends the fixed actionbar sequence over RCON |
 | 5 | Vulnerable Minecraft Java client | Windows VM (host-only network) | Receives the pack, renders the text and parses the fonts; this is the vulnerable component |
 
@@ -74,3 +74,63 @@ ports the client really connects to. Find its name with `ip -br addr`.
 * RCON is published on `HOST_IP` as well and protected by a generated password.
 * No port forwarding is configured on any router.
 * The PoC pack is served only to the VM client. It is never used against a server or player outside the lab.
+
+## Second form: one host without Windows
+
+Where no Windows machine is available, the same Windows client build runs under
+Wine on the Linux host itself ([wine-lab.md](wine-lab.md)). Docker is not used.
+`lab/wine/run.py` starts the server, the pack host and the client and sends the
+trigger itself.
+
+| # | Component | Runs where | Role in the scenario |
+|---|-----------|------------|----------------------|
+| 1 | Minecraft server (vanilla 26.3) | Linux Java on the host | The malicious server, as above |
+| 2 | Resource pack host | the HTTP server inside `lab/wine/run.py` | Serves `resource-pack.zip` on `127.0.0.1:8766` |
+| 3 | Trigger | `tools/trigger.py`, called by `lab/wine/run.py` | The fixed actionbar sequence over RCON |
+| 4 | Vulnerable Minecraft Java client | Wine on an Xvfb display, OpenGL in software | The vulnerable component, with the stock `lwjgl-freetype:3.4.3` |
+| 5 | IDS sensor | the Suricata package of the host, replaying a capture of `lo` | Same rules and configuration as the container |
+
+```mermaid
+flowchart LR
+    subgraph HOST["Linux host (everything on 127.0.0.1)"]
+        T["tools/trigger.py<br/>called by lab/wine/run.py"]
+        S["minecraft<br/>vanilla server 26.3<br/>:25565 / RCON :25575"]
+        P["pack host<br/>:8766"]
+        C["Windows client 26.3<br/>under Wine<br/>stock lwjgl-freetype 3.4.3"]
+    end
+
+    T -- "0. RCON: title ... actionbar" --> S
+    C -- "1. join server" --> S
+    S -- "2. resource pack push" --> C
+    C -- "3. HTTP GET /resource-pack.zip" --> P
+    S -- "4. actionbar packets" --> C
+```
+
+The traffic is the one in the table above, produced by the real client and the
+real server. Two things differ from the VM lab:
+
+* All roles share the address `127.0.0.1`. The capture is taken on the loopback
+  interface, and the correlation cannot report the RCON stage separately for an
+  operator host.
+* Wine is not Windows. Delivery and trigger ran as expected on the wire; the
+  native stage of the PoC did not occur there: in every replay of the harness
+  the interpreter context never sat 0x350 above the point buffer, where the
+  sweep needs it ([wine-lab.md](wine-lab.md), section 6). With the real Windows
+  heap of the guest in the third form below it did, in 2 of 3 runs.
+
+Isolation in this form: the server, the pack host and RCON bind to
+`127.0.0.1` only; `lab/wine/prepare.py` needs the Internet once to download the
+files of the client, the run itself does not. If the host has a network
+connection, cut it for the run or run the lab in a sandbox without outbound
+access, so that the client cannot reach anything outside the lab.
+
+## Third form: a Windows guest under QEMU
+
+Where no Windows machine is available but the Linux host has KVM, the stock
+Windows client 26.3 with the stock `lwjgl-freetype:3.4.3` runs in a Windows 10
+guest under QEMU on the same host (`lab/qemu/README.md`). `lab/qemu/host.py`
+starts the server, the pack host, the capture and the recording, drives the
+client in the guest and sends the trigger. The guest reaches the host as
+`10.0.2.2` over the user-mode network of QEMU, which has no inbound port
+forwards. In this form the native stage of the PoC was reproduced: the game
+started Calculator from its own process and exited, in 2 of 3 runs.

@@ -36,6 +36,10 @@ vulnerable `freetype.dll`. The vulnerable library has to be pinned on purpose.
 * Internet access is needed once, to let the launcher download the game and the
   stock natives from Maven Central. Detach that adapter before the
   reproduction: the lab must not be able to reach the Internet.
+* On a Linux host, `lab/qemu/` creates a Windows 10 guest under QEMU without
+  interaction and controls it from the host. With KVM the native stage of the
+  PoC fired there in 2 of 3 runs; in pure emulation the client does not run
+  (`lab/qemu/README.md`).
 
 ## 3. Software in the VM
 

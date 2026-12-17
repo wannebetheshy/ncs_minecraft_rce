@@ -33,8 +33,8 @@ script reads these two values to group alerts by Minecraft client.
 
 | SID | Stage | Match | Why it matters, and what it misses |
 |-----|-------|-------|------------------------------------|
-| 1000201 | 0 | RCON login packet (type 3) to port 25575 | The console password crosses the network in clear. Visible only when the capture point lies between the trigger and the server |
-| 1000202 | 0 | RCON command `title ... actionbar {... "font": ...}` that names a font outside the `minecraft` namespace | The server operator making the client render a pack font. Same visibility limit as above |
+| 1000201 | 0 | RCON login packet by its structure, on any port: type field 3 at offset 8 and two zero bytes at the end of the packet | The console password crosses the network in clear. Visible only when the capture point lies between the trigger and the server |
+| 1000202 | 0 | RCON command `title ... actionbar {... "font": ...}` that names a font outside the `minecraft` namespace, on any port | The server operator making the client render a pack font. Same visibility limit as above |
 | 1000203 | 2 | Add Resource Pack packet by its structure: packet id, 16-byte UUID, URL, optional 40-digit SHA-1, two flag bytes | Works for every packet below the compression threshold in a clear-text stream; blind in online mode. Packet ids: 0x09 (configuration) and 0x52 (play) for 26.1-26.3, 0x07 in older releases |
 | 1000204 | 3 | HTTP `GET` of a URI ending in `.zip` with a User-Agent starting with `Minecraft Java/` | The fetch by the game. The User-Agent is the one the real 26.3 client sends (`Minecraft Java/26.3`) |
 | 1000205 | 3 | HTTP response body that starts with the ZIP magic and contains `pack.mcmeta` | Any Minecraft resource pack delivered over plain HTTP; the file is stored |
@@ -58,6 +58,11 @@ Known weaknesses:
 * An attacker who serves the pack over HTTPS defeats rules 1000204 to 1000206. Only the TLS
   server name and the byte count remain (`tools/analyze_pcap.py` prints the server name).
 * An online-mode server defeats rules 1000203 and 1000207 as well.
+* Rule 1000201 goes by a simple structure, a type field with the value 3 at offset 8 and two
+  zero bytes at the end of the packet. Without a port it can match other binary traffic that
+  carries the same bytes, so the correlation with the other stages is what makes its alert
+  count. Until their revision 2 the two console rules required port 25575 and stayed silent
+  in the lab with the Windows guest, whose console runs on 26575.
 
 ## 3. Correlation
 
@@ -91,7 +96,10 @@ of the client.
   process and exiting. On Windows this shows up as a process creation event: a child of
   `javaw.exe` such as `calc.exe` (Sysmon event 1 or Security event 4688 with process tracking
   enabled), followed by the termination of the game. A game should never start calculator or a
-  shell; an EDR rule on "child process of the Minecraft Java process" covers this stage.
+  shell; an EDR rule on "child process of the Minecraft Java process" covers this stage. It
+  was observed in the Windows guest: the watcher there logged `calc` with the `javaw.exe` of
+  the game as its parent, and the game exited right after
+  (`docs/examples/qemu-rce-run.txt`).
 
 ## 5. Validation
 
@@ -103,12 +111,15 @@ of the client.
 | Replay of the synthetic capture through the engine | alerts from all seven rules, the pack stored, one incident for the client with four stages (`make ids-local`; `docs/examples/suricata-replay.txt`) |
 | Real capture of the 26.3 client, run in the Wine lab | 317 alerts: 1000201: 2, 1000202: 288, 1000203: 1, 1000204: 1, 1000205: 1, 1000206: 1, 1000207: 23; the PoC pack stored and flagged by the inspector (`SUSPECT`, 144 of 144 fonts); one incident with all five stages (`docs/examples/lab-capture-analysis.txt`, `docs/examples/lab-capture-suricata.txt`) |
 | Same replay in the sensor container (`make ids-test`) | prepared; to be run on the Docker host |
+| Real capture of the 26.3 client in the Windows guest under QEMU with KVM, in the run in which the exploit fired | 212 alerts: 1000201: 2, 1000202: 199, 1000203: 1, 1000204: 1, 1000205: 1, 1000206: 1, 1000207: 7; the PoC pack stored; one incident with all five stages. The same stages as in a run without code execution (`docs/examples/qemu-rce-run.txt`) |
+| Console on another port | the console rules of revision 1 required port 25575 and raised no alert for the control stage on the capture from the guest lab (console on 26575); revision 2 matches on any port, and the synthetic capture gives the same picture as before |
 
 The first replay through the real engine caught two mistakes that the unit tests could not:
 the simulated TCP handshake carried wrong acknowledgement numbers, so Suricata never treated
 the flows as established, and the User-Agent rule assumed a value that the real client does
-not send. Running the rules against the engine and against real traffic is part of the test,
-not an optional step.
+not send. The capture from the Windows guest caught a third: the console rules were tied to
+the standard port. Running the rules against the engine and against real traffic is part of
+the test, not an optional step.
 
 The rules and the configuration were validated with Suricata 8.0.8, the version of the Alpine
 3.24 package used by the sensor image.

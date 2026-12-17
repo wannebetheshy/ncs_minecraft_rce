@@ -55,8 +55,13 @@ class RconClient:
         self._socket = socket.create_connection((host, port), timeout=timeout)
         self._stream = self._socket.makefile("rb")
         self._id = 0
-        reply_id, _ = self._exchange(AUTH, password)
+        try:
+            reply_id, _ = self._exchange(AUTH, password)
+        except BaseException:
+            self.close()
+            raise
         if reply_id == -1:
+            self.close()
             raise RconError("RCON authentication failed: wrong password")
 
     def _exchange(self, kind, text):
