@@ -1,11 +1,13 @@
 # Entry points of the lab. Settings live in .env; "make help" lists the targets.
 .PHONY: help env poc benign config up down ps logs trigger capture-start capture-stop capture-status \
-        analyze sim ids-test correlate inspect test clean
+        analyze sim ids-test correlate inspect test wine-prepare wine-run clean
 
 PY ?= python3
 PACK ?= resourcepack/www/resource-pack.zip
 PCAP ?= $(shell ls -t captures/*.pcap 2>/dev/null | head -n 1)
 EVE ?= suricata/log/eve.json
+WINE_ROOT ?= $(HOME)/.cache/ncs_minacraft_rce
+XVFB = xvfb-run -a -s "-screen 0 1920x1080x24 +extension GLX +render"
 
 help:
 	@printf '%s\n' \
@@ -25,6 +27,9 @@ help:
 	  'correlate      raise incidents from the sensor log (EVE=path)' \
 	  'inspect        statically inspect the staged pack' \
 	  'test           run the unit tests' \
+	  'wine-prepare   download the files of the Windows client for the single-host lab (about 0.8 GB)' \
+	  'wine-run       run the chain on one host: client under Wine, server and pack host locally' \
+	  '               (ARGS="--record demo.mp4 --shots"; PACK=path)' \
 	  'clean          remove generated configuration files (captures and logs are kept)'
 
 env:
@@ -88,6 +93,13 @@ inspect:
 
 test:
 	$(PY) -m unittest discover -s tests
+
+wine-prepare:
+	$(PY) lab/wine/prepare.py --root $(WINE_ROOT)
+
+wine-run:
+	@test -f $(PACK) || { echo "no pack at $(PACK): python3 tools/build_benign_pack.py, or python3 tools/fetch_poc.py --yes"; exit 1; }
+	$(XVFB) $(PY) lab/wine/run.py --root $(WINE_ROOT) --pack $(PACK) $(ARGS)
 
 clean:
 	rm -rf build minecraft/server.properties resourcepack/www/resource-pack.zip
